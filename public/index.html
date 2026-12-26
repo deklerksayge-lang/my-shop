@@ -11,7 +11,7 @@ fieldset{border:1px solid var(--line);border-radius:10px;margin-top:8px}fieldset
 <h1>My Shop</h1>
 <button id="ownerbtn">Owner</button>
 <button id="cartbtn" class="plain">🛒 My cart</button>
-<form id="gate" hidden><input id="pw" type="password" inputmode="numeric" placeholder="Password" aria-label="Password"><button>Open</button></form>
+<form id="gate" hidden><input id="pw" type="password" placeholder="Password" aria-label="Password"><button>Open</button></form>
 <div id="ownerbox" hidden class="card">
 <form id="add"><b>Put something on sale</b>
 <input id="name" placeholder="What is it?" required maxlength="80">
@@ -23,7 +23,6 @@ fieldset{border:1px solid var(--line);border-radius:10px;margin-top:8px}fieldset
 <label>Bring things from an old shop file<input id="old" type="file" accept=".html,text/html"></label>
 <button id="save">Save shop file to send</button></div>
 <div id="orderbox" hidden class="card"><b>Orders</b>
-<form id="unlock"><input id="opw" type="password" placeholder="Orders password" aria-label="Orders password" required><button>Show orders</button></form>
 <p id="onote" role="status"></p><div id="orders"></div></div>
 <p id="status" role="status"></p>
 <input id="q" type="search" placeholder="Search (or just scroll)" aria-label="Search">
@@ -64,8 +63,10 @@ $('q').oninput=draw;
 $('photo').onchange=()=>{const f=$('photo').files[0];$('preview').hidden=!f;if(f)$('preview').src=URL.createObjectURL(f)};
 $('add').onreset=()=>{$('preview').hidden=true};
 $('cartbtn').onclick=()=>{mine=!mine;$('cartbtn').textContent=mine?'⬅ Back to shop':'🛒 My cart';draw();mine?mineOrders():$('mine').replaceChildren()};
-$('ownerbtn').onclick=()=>{if(owner){owner=false;$('ownerbox').hidden=true;$('orderbox').hidden=true;$('orders').replaceChildren();$('unlock').hidden=false;$('ownerbtn').textContent='Owner';draw()}else $('gate').hidden=!$('gate').hidden};
-$('gate').onsubmit=e=>{e.preventDefault();if($('pw').value!=='12345')return say('Wrong password.');$('pw').value='';$('gate').hidden=true;owner=true;mine=false;$('cartbtn').textContent='🛒 My cart';cart.clear();$('ownerbox').hidden=false;$('orderbox').hidden=false;$('ownerbtn').textContent='Lock owner mode';$('mine').replaceChildren();loadOrders();say('');draw()};
+$('ownerbtn').onclick=()=>{if(owner){owner=false;opw='';$('ownerbox').hidden=true;$('orderbox').hidden=true;$('orders').replaceChildren();$('ownerbtn').textContent='Owner';draw()}else $('gate').hidden=!$('gate').hidden};
+$('gate').onsubmit=async e=>{e.preventDefault();const typed=$('pw').value;opw='';
+ if(typed!=='12345'){opw=typed;say('Checking…');try{await api('',{headers:auth()})}catch(x){opw='';return say(x===401?'Wrong password.':x===503?'Set OWNER_PASSWORD (8 or more characters) in Netlify, then deploy again.':'Could not check that password.')}}
+ $('onote').textContent=opw?'Loading orders…':'To see orders, lock owner mode and type your secret orders password instead of 12345.';$('pw').value='';$('gate').hidden=true;owner=true;mine=false;$('cartbtn').textContent='🛒 My cart';cart.clear();$('ownerbox').hidden=false;$('orderbox').hidden=false;$('ownerbtn').textContent='Lock owner mode';$('mine').replaceChildren();loadOrders();say('');draw()};
 $('add').onsubmit=async e=>{e.preventDefault();try{
  const pic=await createImageBitmap($('photo').files[0]),k=Math.min(1,900/Math.max(pic.width,pic.height)),c=el('canvas');c.width=pic.width*k;c.height=pic.height*k;c.getContext('2d').drawImage(pic,0,0,c.width,c.height);
  shop.items.unshift({name:$('name').value.trim(),price:Number($('price').value),stock:Number($('stock').value),img:c.toDataURL('image/jpeg',0.8)});$('add').reset();say('It is on sale. Save the shop file before you send it.');keep();draw()}catch(err){say('That picture did not work. Try another one.')}};
@@ -78,7 +79,7 @@ $('save').onclick=()=>{const json=JSON.stringify({v:Date.now(),items:shop.items}
  const a=el('a');a.href=URL.createObjectURL(new Blob([out],{type:'text/html'}));a.download='My Shop.html';a.click();say('Saved in Downloads. Send that new file.')};
 const stored=(st,k)=>{try{return st.getItem(k)}catch(e){return null}},store=(st,k,v)=>{try{st.setItem(k,v)}catch(e){}};
 let ids=[];try{ids=JSON.parse(stored(localStorage,'myorders'))||[]}catch(e){}
-let opw=stored(sessionStorage,'opw')||'';
+let opw='';
 const label={waiting:'⏳ Waiting for the seller',approved:'✅ Approved',declined:'❌ Declined'};
 async function api(path,opt={}){const r=await fetch('/api/orders'+path,opt);if(!r.ok)throw r.status;return r.json()}
 const auth=()=>({'x-owner-password':encodeURIComponent(opw)});
@@ -88,17 +89,15 @@ async function mineOrders(){
   $('mine').replaceChildren(...list.map(o=>{const d=el('div');d.className='card';d.append(el('b','Your order: '+(label[o.status]||o.status)),el('div',o.items));return d}))}catch(e){}}
 async function loadOrders(){
  if(!owner||!opw)return;
- try{const list=await api('',{headers:auth()});if(!owner)return;store(sessionStorage,'opw',opw);$('unlock').hidden=true;
-  $('onote').textContent=list.length?'':'No orders yet.';
+ try{const list=await api('',{headers:auth()});if(!owner)return;  $('onote').textContent=list.length?'':'No orders yet.';
   $('orders').replaceChildren(...list.map(o=>{const d=el('div');d.className='card';d.style.overflowWrap='anywhere';
    d.append(el('b',label[o.status]||o.status),el('div',o.name+' · '+o.phone),el('div',o.address),el('div','Pays by: '+o.payment),el('div',o.items));
    const act=(text,opt,plain)=>{const x=el('button',text);if(plain)x.className='plain';x.onclick=async()=>{x.disabled=true;try{await api('?id='+o.id,{...opt,headers:auth()});loadOrders()}catch(e){$('onote').textContent='That did not save. Try again.';x.disabled=false}};d.append(x)};
    if(o.status==='waiting'){act('Approve',{method:'PATCH',body:JSON.stringify({status:'approved'})});act('Decline',{method:'PATCH',body:JSON.stringify({status:'declined'})},true)}
    else act('Delete order',{method:'DELETE'},true);
    return d}))}
- catch(e){$('unlock').hidden=false;$('orders').replaceChildren();if(e===401){opw='';store(sessionStorage,'opw','')}
+ catch(e){$('orders').replaceChildren();
   $('onote').textContent=e===401?'Wrong orders password.':e===503?'Set OWNER_PASSWORD (8 or more characters) in Netlify first.':'Could not load orders.'}}
-$('unlock').onsubmit=e=>{e.preventDefault();opw=$('opw').value;$('opw').value='';$('onote').textContent='Loading…';loadOrders()};
 $('order').onsubmit=async e=>{e.preventDefault();$('send').disabled=true;$('result').textContent='Sending…';
  const items=[...cart].map(([i,n])=>n+' x '+i.name+' (R '+i.price+' each)').join(', ')+' | '+$('total').textContent.replace('My cart total','Total');
  try{const {id}=await api('',{method:'POST',body:JSON.stringify({...Object.fromEntries(new FormData($('order'))),items})});
